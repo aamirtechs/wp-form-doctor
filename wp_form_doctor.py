@@ -527,6 +527,21 @@ def summarize(submissions, findings, as_of):
             "average_answer_hours":
                 (round(form_average, 1)
                  if form_average is not None else None)})
+    oldest = None
+    for submission in submissions:
+        if submission["id"] in spam_ids \
+                or submission["answered"] is not None \
+                or submission["submitted"] is None:
+            continue
+        age_hours = (as_of - submission["submitted"]) \
+            .total_seconds() / 3600.0
+        if age_hours < 0:
+            continue
+        if oldest is None or age_hours > oldest["hours_waiting"]:
+            oldest = {
+                "submission": submission["id"],
+                "form": submission["form"] or "(no form)",
+                "hours_waiting": round(age_hours, 1)}
     return {"submissions": len(submissions),
             "findings": len(findings),
             "errors": errors,
@@ -539,7 +554,8 @@ def summarize(submissions, findings, as_of):
                 (round(average_answer, 1)
                  if average_answer is not None else None),
             "spam_rate": round(spam_rate, 1),
-            "per_form": per_form}
+            "per_form": per_form,
+            "oldest_genuine_unanswered": oldest}
 
 
 def format_hours(value):
@@ -562,6 +578,11 @@ def render_text(submissions, findings, summary):
     lines.append("Average time to answer: %s, spam rate: %.1f%%"
                  % (format_hours(summary["average_answer_hours"]),
                     summary["spam_rate"]))
+    oldest = summary.get("oldest_genuine_unanswered")
+    if oldest is not None:
+        lines.append("Oldest genuine unanswered lead: %s (%s, %.1f hours waiting)"
+                     % (oldest["submission"], oldest["form"],
+                        oldest["hours_waiting"]))
     lines.append("")
     lines.append("Per-form summary:")
     for row in summary["per_form"]:
@@ -580,6 +601,7 @@ def render_text(submissions, findings, summary):
 def render_json(submissions, findings, summary):
     """Render the JSON report."""
     report = dict(summary)
+    report.pop("oldest_genuine_unanswered", None)
     report["findings"] = [item.as_dict() for item in findings]
     return json.dumps(report, indent=2) + "\n"
 

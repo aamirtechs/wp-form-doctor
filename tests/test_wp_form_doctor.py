@@ -568,6 +568,41 @@ class TestSummarize(unittest.TestCase):
         self.assertIsNone(summary["average_answer_hours"])
         self.assertEqual(summary["per_form"], [])
 
+    def test_oldest_genuine_unanswered(self):
+        submissions, findings = parse_and_audit(
+            row(submission_id="F-104", form="Contact",
+                submitted="2026-11-13 09:00", answered="")
+            + row(submission_id="F-103", form="Quote Request",
+                  email="other@example.com",
+                  submitted="2026-11-14 09:00", answered="",
+                  ip="203.0.113.11")
+            + row(submission_id="F-105", form="Contact",
+                  email="spam@example.com",
+                  submitted="2026-11-10 09:00", answered="",
+                  message="Buy cheap SEO services guaranteed ranking",
+                  ip="203.0.113.12")
+            + row(submission_id="F-106", form="Contact",
+                  email="done@example.com",
+                  submitted="2026-11-11 09:00",
+                  answered="2026-11-11 10:00",
+                  ip="203.0.113.13"))
+        summary = doctor.summarize(submissions, findings, AS_OF)
+        self.assertEqual(summary["oldest_genuine_unanswered"],
+                         {"submission": "F-104",
+                          "form": "Contact",
+                          "hours_waiting": 111.0})
+
+    def test_oldest_genuine_unanswered_absent_when_all_answered(self):
+        submissions, findings = parse_and_audit(
+            row(submission_id="F-1", submitted="2026-11-13 09:00",
+                answered="2026-11-13 10:00")
+            + row(submission_id="F-2", email="spam@example.com",
+                  submitted="2026-11-12 09:00", answered="",
+                  message="Buy cheap SEO services guaranteed ranking",
+                  ip="203.0.113.11"))
+        summary = doctor.summarize(submissions, findings, AS_OF)
+        self.assertIsNone(summary["oldest_genuine_unanswered"])
+
 
 class TestCli(unittest.TestCase):
     """CLI behaviour, output formats, and exit codes."""
@@ -593,6 +628,8 @@ class TestCli(unittest.TestCase):
                       "answered: 12", text)
         self.assertIn("Average time to answer: 1.2 hours, "
                       "spam rate: 16.7%", text)
+        self.assertIn("Oldest genuine unanswered lead: F-104 "
+                      "(Contact, 111.0 hours waiting)", text)
         self.assertIn("Contact: 22 submissions, 4 spam, "
                       "7 unanswered, 11 answered", text)
 
@@ -614,6 +651,7 @@ class TestCli(unittest.TestCase):
                               "--check"])
         self.assertEqual(code, 0)
         self.assertIn("All submissions clean.", text)
+        self.assertNotIn("Oldest genuine unanswered lead:", text)
 
     def test_warnings_only_passes_check_fails_strict(self):
         path = os.path.join(
@@ -654,6 +692,7 @@ class TestCli(unittest.TestCase):
             ["unanswered-lead", "short-message",
              "link-in-message"])
         self.assertEqual(report["per_form"][0]["form"], "Contact")
+        self.assertNotIn("oldest_genuine_unanswered", report)
 
     def test_out_writes_file(self):
         path = os.path.join(
